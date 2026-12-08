@@ -288,7 +288,12 @@ static void tc_cc_open_entry(void *obj)
 	if (IS_ENABLED(CONFIG_USBC_CSM_SUPPORTS_SOURCE)) {
 		/* Disable VCONN */
 		ret = tcpc_set_vconn(tcpc, false);
-		if (ret != 0 && ret != -ENOSYS) {
+		/*
+		 * A TCPC without VCONN support (ucpd_stm32 with no VCONN control) reports -ENOTSUP.
+		 * Treating that as a failure re-entered ErrorRecovery from its own super state
+		 * before the CC lines were ever opened, so the partner never saw a detach.
+		 */
+		if (ret != 0 && ret != -ENOSYS && ret != -ENOTSUP) {
 			LOG_ERR("Couldn't disable vconn: %d", ret);
 			tc_set_state(dev, TC_ERROR_RECOVERY_STATE);
 			return;
