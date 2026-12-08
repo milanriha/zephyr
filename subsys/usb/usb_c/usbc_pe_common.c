@@ -147,6 +147,31 @@ bool pe_is_running(const struct device *dev)
 	return data->pe_sm_state == SM_RUN;
 }
 
+/*
+ * Soft and Hard Reset are shared between the roles, but their next states are not (USB PD
+ * 8.3.3.4): a source re-sends its capabilities, a sink waits for them. Pick by the current
+ * power role, and never name a state the build does not contain.
+ */
+static enum usbc_pe_state pe_hard_reset_state(const struct device *dev)
+{
+#ifdef CONFIG_USBC_CSM_SUPPORTS_SOURCE
+	if (pe_get_power_role(dev) == TC_ROLE_SOURCE) {
+		return PE_SRC_HARD_RESET;
+	}
+#endif
+	return PE_SNK_HARD_RESET;
+}
+
+static enum usbc_pe_state pe_soft_reset_done_state(const struct device *dev)
+{
+#ifdef CONFIG_USBC_CSM_SUPPORTS_SOURCE
+	if (pe_get_power_role(dev) == TC_ROLE_SOURCE) {
+		return PE_SRC_SEND_CAPABILITIES;
+	}
+#endif
+	return PE_SNK_WAIT_FOR_CAPABILITIES;
+}
+
 /**
  * @brief Run the Policy Engine layer
  */
@@ -185,7 +210,7 @@ void pe_run(const struct device *dev, const int32_t dpm_request)
 		 * - Hard Reset request from Device Policy Manager
 		 */
 		if (dpm_request == REQUEST_PE_HARD_RESET_SEND) {
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_set_state(dev, pe_hard_reset_state(dev));
 		}
 
 		/* Run state machine */
@@ -1034,7 +1059,7 @@ static enum smf_state_result pe_soft_reset_run(void *obj)
 		 *      1: Accept message sent to SOP
 		 */
 		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_set_state(dev, pe_soft_reset_done_state(dev));
 		} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
 			/*
 			 * The Policy Engine Shall transition to the
@@ -1042,7 +1067,7 @@ static enum smf_state_result pe_soft_reset_run(void *obj)
 			 *      1: Protocol Layer indicates that a
 			 *         transmission error has occurred.
 			 */
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_set_state(dev, pe_hard_reset_state(dev));
 		}
 		break;
 	}
@@ -1099,7 +1124,7 @@ static enum smf_state_result pe_send_soft_reset_run(void *obj)
 		header = prl_rx->emsg.header;
 
 		if (received_control_message(dev, header, PD_CTRL_ACCEPT)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_set_state(dev, pe_soft_reset_done_state(dev));
 		}
 	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
 		/*
@@ -1107,7 +1132,7 @@ static enum smf_state_result pe_send_soft_reset_run(void *obj)
 		 *      1: A SenderResponseTimer timeout occurs (Handled in Super State)
 		 *      2: Or the Protocol Layer indicates that a transmission error has occurred
 		 */
-		pe_set_state(dev, PE_SNK_HARD_RESET);
+		pe_set_state(dev, pe_hard_reset_state(dev));
 	}
 	return SMF_EVENT_PROPAGATE;
 }
@@ -1257,7 +1282,7 @@ static enum smf_state_result pe_sender_response_run(void *obj)
 		 * depending on the current Data Role
 		 */
 		case PE_SEND_SOFT_RESET:
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_set_state(dev, pe_hard_reset_state(dev));
 			break;
 		case PE_DRS_SEND_SWAP:
 			pe_set_ready_state(dev);
