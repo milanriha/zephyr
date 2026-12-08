@@ -286,6 +286,13 @@ void pe_message_sent(const struct device *dev)
 	struct policy_engine *pe = data->pe;
 
 	atomic_set_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+	/*
+	 * Run the PE again without the cycle sleep: the PRL runs after the PE in a cycle, so
+	 * otherwise the PE learns of the GoodCRC only CYCLE_TIME later. Matters for DR_Swap: the
+	 * data role must change when the Accept is delivered, since the partner's next message
+	 * (a MacBook sends one 7 ms later) is answered with a GoodCRC carrying our data role.
+	 */
+	usbc_bypass_next_sleep(dev);
 }
 
 /**
