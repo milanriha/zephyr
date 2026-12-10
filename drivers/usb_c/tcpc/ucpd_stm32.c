@@ -1124,16 +1124,22 @@ static void ucpd_isr(const struct device *dev_inst[])
 	 */
 	if (sr & tx_done_mask) {
 		/* Check for tx message complete */
-		if (sr & UCPD_SR_TXMSGSENT) {
-			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_SUCCESS);
-		} else if (sr & (UCPD_SR_TXMSGABT | UCPD_SR_TXUND)) {
-			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_FAIL);
-		} else if (sr & (UCPD_SR_TXMSGDISC | UCPD_SR_HRSTDISC)) {
-			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_DISC);
-		} else if (sr & UCPD_SR_HRSTSENT) {
+		/*
+		 * Hard reset first and on its own: the flags read here are all
+		 * cleared below, so a hard reset reported together with a message
+		 * flag (the hard reset truncates a message in progress) must not
+		 * be lost, or STATE_HARD_RESET never ends.
+		 */
+		if (sr & UCPD_SR_HRSTSENT) {
 			atomic_set_bit(&info->evt, UCPD_EVT_HR_DONE);
 		} else if (sr & UCPD_SR_HRSTDISC) {
 			atomic_set_bit(&info->evt, UCPD_EVT_HR_FAIL);
+		} else if (sr & UCPD_SR_TXMSGSENT) {
+			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_SUCCESS);
+		} else if (sr & (UCPD_SR_TXMSGABT | UCPD_SR_TXUND)) {
+			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_FAIL);
+		} else if (sr & UCPD_SR_TXMSGDISC) {
+			atomic_set_bit(&info->evt, UCPD_EVT_TX_MSG_DISC);
 		}
 
 		/* Disable Tx interrupts */
